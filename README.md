@@ -1,11 +1,13 @@
 # Nearest Pharmacy
 
+[![CI](https://github.com/kristisaralidze/treat-nearest-pharmacy-web/actions/workflows/ci.yml/badge.svg)](https://github.com/kristisaralidze/treat-nearest-pharmacy-web/actions/workflows/ci.yml)
+
 Find the nearest **open** pharmacy to you — anywhere in the world — in a couple of seconds.
 A fast, accessible, offline-capable web app built on live [OpenStreetMap](https://www.openstreetmap.org) data.
 
 > Built for Treat Health's Founding Engineer take-home: *"a web app, with any technology you choose, that finds the nearest pharmacy to the user."*
 
-**Live demo:** _deployed to GitHub Pages via CI — see the repo's Pages URL._
+**Live demo:** https://kristisaralidze.github.io/treat-nearest-pharmacy-web/
 
 ---
 
