@@ -1,0 +1,1 @@
+if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/treat-nearest-pharmacy-web/sw.js', { scope: '/treat-nearest-pharmacy-web/' })})}
