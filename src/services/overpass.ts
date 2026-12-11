@@ -84,42 +84,66 @@ export async function fetchNearbyPharmacies(
   radiusMeters: number,
   signal?: AbortSignal,
 ): Promise<Pharmacy[]> {
+  if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
   const body = 'data=' + encodeURIComponent(buildQuery(center, radiusMeters));
-  let lastError: unknown;
 
-  for (const endpoint of ENDPOINTS) {
+  // Race all mirrors in parallel and take the first that answers — Overpass
+  // instances vary wildly in latency, so this is far faster than trying them
+  // one by one. A local controller cancels the losers once we have a winner.
+  const local = new AbortController();
+  const onAbort = () => local.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  const attempts = ENDPOINTS.map(async (endpoint): Promise<OverpassResponse> => {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+      signal: local.signal,
+    });
+    if (!res.ok) throw new OverpassError(`Overpass ${res.status} @ ${new URL(endpoint).host}`);
+    return (await res.json()) as OverpassResponse;
+  });
+
+  try {
+    const data = await firstSuccess(attempts);
+    local.abort(); // cancel slower mirrors
+    return normalise(data.elements, center);
+  } catch (err) {
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-        signal,
-      });
-      if (!res.ok) {
-        lastError = new OverpassError(`Overpass ${res.status}`);
-        continue;
-      }
-      const data = (await res.json()) as OverpassResponse;
-      const pharmacies = data.elements
-        .map((el) => toPharmacy(el, center))
-        .filter((p): p is Pharmacy => p !== null)
-        // Overpass can return the same place as node + way; de-dupe by name+coords.
-        .reduce<Pharmacy[]>((acc, p) => {
-          const dup = acc.find(
-            (q) => q.name === p.name && haversineMeters(q.location, p.location) < 25,
-          );
-          if (!dup) acc.push(p);
-          return acc;
-        }, [])
-        .sort((a, b) => a.distanceMeters - b.distanceMeters);
-      return pharmacies;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') throw err;
-      lastError = err;
-    }
+    throw err instanceof Error ? err : new OverpassError('All Overpass endpoints failed');
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
-  throw new OverpassError(
-    lastError instanceof Error ? lastError.message : 'All Overpass endpoints failed',
-  );
+}
+
+/** Resolve with the first fulfilled promise; reject only if all reject. */
+async function firstSuccess<T>(promises: Promise<T>[]): Promise<T> {
+  const errors: unknown[] = [];
+  return new Promise<T>((resolve, reject) => {
+    let remaining = promises.length;
+    for (const p of promises) {
+      p.then(resolve, (e) => {
+        errors.push(e);
+        if (--remaining === 0) {
+          reject(errors.find((x) => x instanceof OverpassError) ?? errors[0] ?? new OverpassError('failed'));
+        }
+      });
+    }
+  });
+}
+
+function normalise(elements: OverpassElement[], center: LatLng): Pharmacy[] {
+  return elements
+    .map((el) => toPharmacy(el, center))
+    .filter((p): p is Pharmacy => p !== null)
+    // Overpass can return the same place as node + way; de-dupe by name+coords.
+    .reduce<Pharmacy[]>((acc, p) => {
+      const dup = acc.find(
+        (q) => q.name === p.name && haversineMeters(q.location, p.location) < 25,
+      );
+      if (!dup) acc.push(p);
+      return acc;
+    }, [])
+    .sort((a, b) => a.distanceMeters - b.distanceMeters);
 }

@@ -29,15 +29,21 @@ describe('fetchNearbyPharmacies', () => {
     expect(result[0]!.distanceMeters).toBeLessThan(result[1]!.distanceMeters);
   });
 
-  it('falls back to the next endpoint on a non-ok response', async () => {
+  it('races mirrors and returns the first success, ignoring a failing one', async () => {
+    const good = { ok: true, status: 200, json: async () => ({ elements: [
+      { type: 'node', id: 7, lat: 60.17, lon: 24.94, tags: { name: 'OK Pharmacy' } },
+    ] }) } as Response;
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, status: 504, json: async () => ({}) } as Response)
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ elements: [] }) } as Response);
+      .mockResolvedValueOnce(good)
+      .mockResolvedValueOnce({ ok: false, status: 429, json: async () => ({}) } as Response);
     vi.stubGlobal('fetch', fetchMock);
     const result = await fetchNearbyPharmacies(user, 1000);
-    expect(result).toEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result).toHaveLength(1);
+    expect(result[0]!.name).toBe('OK Pharmacy');
+    // All mirrors are raced in parallel.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('throws when every endpoint fails', async () => {
